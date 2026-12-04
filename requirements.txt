@@ -1,5 +1,6 @@
-streamlit
-numpy
-pandas
-scikit-learn
-tensorflow
+streamlit>=1.59,<2
+numpy>=2.0,<2.6
+pandas>=2.2,<4
+scikit-learn==1.7.2
+tensorflow==2.21.0
+imbalanced-learn==0.14.0

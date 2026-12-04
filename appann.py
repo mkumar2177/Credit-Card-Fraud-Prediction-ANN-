@@ -2,7 +2,6 @@
 from pathlib import Path
 from datetime import date
 import pickle
-import warnings
 
 import numpy as np
 import pandas as pd
@@ -23,11 +22,12 @@ BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "fraud_model.keras"
 SCALER_PATH = BASE_DIR / "scaler.pkl"
 ENCODER_PATH = BASE_DIR / "label_encoders.pkl"
+DATASET_PATH = BASE_DIR / "credit_card_fraud_dataset.csv"
 
 FEATURES = [
     "Amount",
-    "Merchant ID",
-    "Transaction Type",
+    "MerchantID",
+    "TransactionType",
     "Location",
     "Year",
     "Month",
@@ -129,11 +129,6 @@ st.markdown("""
     .panel h3 {
         color: var(--text);
         margin-top: 0;
-    }
-
-    .muted {
-        color: var(--muted);
-        font-size: 14px;
     }
 
     .stButton > button {
@@ -249,12 +244,54 @@ def load_artifacts():
             f"but this app supplies {len(FEATURES)}."
         )
 
+    scaler_features = list(getattr(scaler, "feature_names_in_", []))
+    if scaler_features and scaler_features != FEATURES:
+        raise ValueError(
+            "The scaler feature order does not match the notebook training pipeline."
+        )
+
+    model_input_shape = model.input_shape
+    if isinstance(model_input_shape, list) or model_input_shape[-1] != len(FEATURES):
+        raise ValueError("The ANN input shape does not match the expected features.")
+
+    model_output_shape = model.output_shape
+    if isinstance(model_output_shape, list) or model_output_shape[-1] != 1:
+        raise ValueError("The ANN must return one fraud probability per transaction.")
+
+    if not all(hasattr(encoders[key], "classes_") for key in required_keys):
+        raise ValueError("Each saved label encoder must be fitted before use.")
+
     return model, scaler, encoders
 
 
-@st.cache_data(show_spinner=False)
 def get_encoder_options(encoder):
     return [str(value) for value in encoder.classes_]
+
+
+@st.cache_data(show_spinner=False)
+def load_dataset():
+    """Load the project dataset for verified insights and example inputs."""
+
+    if not DATASET_PATH.is_file():
+        raise FileNotFoundError(f"Dataset not found: {DATASET_PATH.name}")
+
+    dataset = pd.read_csv(DATASET_PATH)
+    required_columns = {
+        "TransactionDate",
+        "Amount",
+        "MerchantID",
+        "TransactionType",
+        "Location",
+        "IsFraud",
+    }
+    missing_columns = required_columns.difference(dataset.columns)
+    if missing_columns:
+        raise ValueError(
+            "Dataset is missing required columns: "
+            + ", ".join(sorted(missing_columns))
+        )
+
+    return dataset
 
 
 # --------------------------------------------------
@@ -275,20 +312,6 @@ with st.sidebar:
         ["Overview", "Analyze Transaction", "Model Information"],
         label_visibility="collapsed",
     )
-
-    st.markdown("---")
-    st.markdown("### SYSTEM STATUS")
-
-    missing_files = [
-        path.name for path in (MODEL_PATH, SCALER_PATH, ENCODER_PATH)
-        if not path.is_file()
-    ]
-
-    if missing_files:
-        st.error("Model artifacts missing")
-        st.caption("Required files: " + ", ".join(missing_files))
-    else:
-        st.success("Model files detected")
 
     st.markdown("---")
     st.caption("FraudGuard AI · Machine Learning Project")
@@ -331,44 +354,46 @@ if page == "Overview":
         "Analyze transaction patterns using a trained Artificial Neural Network.",
     )
 
-    st.subheader("Platform Overview")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        st.metric("Detection Engine", "ANN")
-
-    with col2:
-        st.metric("Input Features", len(FEATURES))
-
-    with col3:
-        st.metric(
-            "Model Status",
-            "Ready" if model is not None else "Unavailable",
+    st.subheader("Dataset at a glance")
+    try:
+        dataset = load_dataset()
+        transaction_dates = pd.to_datetime(
+            dataset["TransactionDate"], errors="coerce"
         )
+        class_counts = dataset["IsFraud"].value_counts()
+        fraud_count = int(class_counts.get(1, 0))
+        transaction_count = len(dataset)
+        metrics = st.columns(3)
+        metrics[0].metric("Transactions", f"{transaction_count:,}")
+        metrics[1].metric("Fraud records", f"{fraud_count:,}")
+        metrics[2].metric(
+            "Fraud share",
+            f"{fraud_count / transaction_count:.2%}" if transaction_count else "N/A",
+        )
+        valid_dates = transaction_dates.dropna()
+        if not valid_dates.empty:
+            st.caption(
+                "Dataset date range: "
+                f"{valid_dates.min():%b %d, %Y} – {valid_dates.max():%b %d, %Y}"
+            )
+    except (OSError, ValueError, pd.errors.ParserError) as exc:
+        st.warning(f"Dataset insights are unavailable: {exc}")
 
-    st.markdown('<div class="panel">', unsafe_allow_html=True)
-    st.subheader("How FraudGuard works")
-
+    st.subheader("How it works")
     steps = st.columns(3)
-
-    with steps[0]:
-        st.markdown("### 01 · Enter")
-        st.write("Provide the transaction amount, merchant, type, location and time.")
-
-    with steps[1]:
-        st.markdown("### 02 · Analyze")
-        st.write("The trained preprocessing pipeline scales the input features.")
-
-    with steps[2]:
-        st.markdown("### 03 · Review")
-        st.write("The neural network returns a fraud probability for review.")
-
-    st.markdown("</div>", unsafe_allow_html=True)
+    steps[0].markdown(
+        "**01 · Enter**\n\nProvide the transaction amount, merchant, type, location and time."
+    )
+    steps[1].markdown(
+        "**02 · Analyze**\n\nSaved label encoders and scaler prepare inputs for the ANN."
+    )
+    steps[2].markdown(
+        "**03 · Review**\n\nReview the model probability and threshold-based estimate."
+    )
 
     st.info(
-        "This application is a machine-learning demonstration. "
-        "Its output is not a guarantee that a transaction is safe or fraudulent."
+        "Predictions are machine-learning estimates, not guaranteed fraud "
+        "determinations. Do not use them as the sole basis for payment decisions."
     )
 
     if load_error:
@@ -403,9 +428,50 @@ elif page == "Analyze Transaction":
     transaction_options = get_encoder_options(transaction_encoder)
     location_options = get_encoder_options(location_encoder)
 
-    st.markdown('<div class="panel">', unsafe_allow_html=True)
     st.subheader("Transaction details")
-    st.caption("Complete all fields. The values will be processed by the saved scaler.")
+    st.caption(
+        "Complete the fields below. Categories are limited to values seen by the "
+        "saved training encoders."
+    )
+
+    default_values = {
+        "transaction_amount": 1000.0,
+        "merchant_id": 1,
+        "transaction_type": transaction_options[0],
+        "location": location_options[0],
+        "transaction_date": date.today(),
+        "transaction_hour": 12,
+    }
+    for key, value in default_values.items():
+        st.session_state.setdefault(key, value)
+
+    sample_col, reset_col = st.columns(2)
+    with sample_col:
+        if st.button("Load dataset example", width="stretch"):
+            try:
+                example = load_dataset().iloc[0]
+                example_date = pd.to_datetime(example["TransactionDate"])
+                st.session_state.update({
+                    "transaction_amount": float(example["Amount"]),
+                    "merchant_id": int(example["MerchantID"]),
+                    "transaction_type": str(example["TransactionType"]),
+                    "location": str(example["Location"]),
+                    "transaction_date": example_date.date(),
+                    "transaction_hour": int(example_date.hour),
+                })
+                st.rerun()
+            except (
+                IndexError,
+                OSError,
+                TypeError,
+                ValueError,
+                pd.errors.ParserError,
+            ) as exc:
+                st.error(f"Could not load a dataset example: {exc}")
+    with reset_col:
+        if st.button("Reset inputs", width="stretch"):
+            st.session_state.update(default_values)
+            st.rerun()
 
     with st.form("transaction_form"):
         left, right = st.columns(2)
@@ -413,56 +479,63 @@ elif page == "Analyze Transaction":
         with left:
             amount = st.number_input(
                 "Transaction Amount",
-                min_value=0.0,
-                value=1000.0,
+                min_value=0.01,
                 step=100.0,
                 format="%.2f",
+                key="transaction_amount",
             )
 
             merchant = st.number_input(
                 "Merchant ID",
                 min_value=1,
-                value=1001,
                 step=1,
+                key="merchant_id",
             )
 
             transaction_type = st.selectbox(
                 "Transaction Type",
                 transaction_options,
+                key="transaction_type",
             )
 
             location = st.selectbox(
                 "Transaction Location",
                 location_options,
+                key="location",
             )
 
         with right:
             transaction_date = st.date_input(
                 "Transaction Date",
-                value=date.today(),
                 min_value=date(2000, 1, 1),
                 max_value=date(2100, 12, 31),
+                key="transaction_date",
             )
 
             hour = st.slider(
                 "Transaction Hour",
                 min_value=0,
                 max_value=23,
-                value=12,
                 format="%d:00",
+                key="transaction_hour",
             )
 
             st.caption("Hour uses the 24-hour clock.")
 
         submitted = st.form_submit_button(
             "Analyze Transaction",
-            use_container_width=True,
+            width="stretch",
         )
-
-    st.markdown("</div>", unsafe_allow_html=True)
 
     if submitted:
         try:
+            if not np.isfinite(amount) or amount <= 0:
+                raise ValueError("Transaction amount must be greater than zero.")
+            if not np.isfinite(merchant) or merchant < 1:
+                raise ValueError("Merchant ID must be a positive whole number.")
+            if not float(merchant).is_integer():
+                raise ValueError("Merchant ID must be a whole number.")
+
             # Encode categories using the original fitted encoders.
             encoded_type = transaction_encoder.transform([transaction_type])[0]
             encoded_location = location_encoder.transform([location])[0]
@@ -478,16 +551,16 @@ elif page == "Analyze Transaction":
                 float(hour),
             ]
 
-            input_array = np.asarray([input_values], dtype=np.float64)
+            input_frame = pd.DataFrame([input_values], columns=FEATURES)
 
-            if input_array.shape[1] != int(scaler.n_features_in_):
+            if input_frame.shape[1] != int(scaler.n_features_in_):
                 raise ValueError(
-                    f"Input has {input_array.shape[1]} features, "
+                    f"Input has {input_frame.shape[1]} features, "
                     f"but scaler expects {scaler.n_features_in_}."
                 )
 
             with st.spinner("Analyzing transaction..."):
-                scaled_input = scaler.transform(input_array)
+                scaled_input = scaler.transform(input_frame)
                 raw_output = np.asarray(
                     model.predict(scaled_input, verbose=0)
                 ).reshape(-1)
@@ -503,7 +576,7 @@ elif page == "Analyze Transaction":
                     "Confirm that the saved model uses a sigmoid output."
                 )
 
-            is_fraud = probability >= 0.5
+            is_fraud = probability > 0.5
             confidence = probability if is_fraud else 1.0 - probability
 
             st.markdown("---")
@@ -524,12 +597,15 @@ elif page == "Analyze Transaction":
                     )
 
             with confidence_col:
-                st.metric("Model confidence", f"{confidence * 100:.2f}%")
+                st.metric(
+                    "Model confidence (top-class score)",
+                    f"{confidence * 100:.2f}%",
+                )
 
             st.progress(probability)
             st.caption(
                 f"Fraud probability: {probability * 100:.2f}% "
-                f"· Decision threshold: 50%"
+                "· Decision rule: fraud probability > 50%"
             )
 
             if is_fraud:
@@ -544,13 +620,17 @@ elif page == "Analyze Transaction":
                 )
 
             st.caption(
-                "This result is generated by the saved model. It is not financial "
-                "advice and should not be used as the only basis for blocking a payment."
+                "The notebook does not calibrate probabilities or provide feature-level "
+                "explanations. This estimate is not a guaranteed fraud determination "
+                "and should not be the sole basis for blocking a payment."
             )
 
-        except Exception as exc:
+        except (ValueError, TypeError, IndexError) as exc:
             st.error("Unable to analyze this transaction.")
-            st.code(str(exc))
+            st.warning(str(exc))
+        except Exception as exc:
+            st.error("The trained model could not analyze this transaction.")
+            st.exception(exc)
 
 
 # --------------------------------------------------
@@ -581,7 +661,7 @@ elif page == "Model Information":
         col1, col2, col3 = st.columns(3)
 
         with col1:
-            st.metric("Algorithm", "ANN")
+            st.metric("Algorithm", "Artificial Neural Network")
 
         with col2:
             st.metric("Input Features", int(scaler.n_features_in_))
@@ -589,27 +669,35 @@ elif page == "Model Information":
         with col3:
             st.metric("Categorical Encoders", len(encoders))
 
-        st.markdown('<div class="panel">', unsafe_allow_html=True)
         st.subheader("Preprocessing pipeline")
-        st.write("**Model:** Trained Keras neural network")
-        st.write("**Scaler:** Saved preprocessing scaler")
-        st.write("**Categorical encoding:** Saved label encoders")
-        st.write("**Output:** Fraud probability between 0 and 1")
-        st.markdown("</div>", unsafe_allow_html=True)
+        st.write("**Feature scaling:** Saved StandardScaler")
+        st.write("**Categorical encoding:** Saved LabelEncoders")
+        st.write("**Target labels:** 0 = non-fraud; 1 = fraud")
+        st.write("**Output:** Sigmoid fraud probability")
+        st.write("**Decision rule:** Fraud when probability is greater than 0.5")
+        architecture = []
+        for layer in model.layers:
+            if hasattr(layer, "units"):
+                architecture.append(
+                    f"{layer.units} {getattr(layer.activation, '__name__', 'activation')}"
+                )
+            elif hasattr(layer, "rate"):
+                architecture.append(f"Dropout {layer.rate:g}")
+        st.write(
+            "**Architecture:** "
+            + " → ".join(architecture)
+        )
 
-        st.markdown('<div class="panel">', unsafe_allow_html=True)
         st.subheader("Input feature order")
         st.dataframe(
             pd.DataFrame({
                 "Position": range(1, len(FEATURES) + 1),
                 "Feature": FEATURES,
             }),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
-        st.markdown("</div>", unsafe_allow_html=True)
 
-        st.markdown('<div class="panel">', unsafe_allow_html=True)
         st.subheader("Available categories")
 
         category_col1, category_col2 = st.columns(2)
@@ -622,4 +710,23 @@ elif page == "Model Information":
             st.write("**Locations**")
             st.write(get_encoder_options(encoders["Location"]))
 
-        st.markdown("</div>", unsafe_allow_html=True)
+        try:
+            dataset = load_dataset()
+            fraud_counts = dataset["IsFraud"].value_counts()
+            transaction_count = len(dataset)
+            fraud_count = int(fraud_counts.get(1, 0))
+            st.subheader("Source dataset")
+            st.write(
+                f"{transaction_count:,} records; "
+                f"{fraud_count:,} labeled fraud "
+                f"({fraud_count / transaction_count:.2%})."
+                if transaction_count
+                else "The dataset contains no records."
+            )
+        except (OSError, ValueError, pd.errors.ParserError) as exc:
+            st.warning(f"Dataset details are unavailable: {exc}")
+
+        st.info(
+            "Model scores are not calibrated and cannot guarantee whether a "
+            "transaction is fraudulent."
+        )

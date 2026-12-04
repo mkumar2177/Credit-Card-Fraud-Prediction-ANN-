@@ -1,8 +1,8 @@
-# Credit Card Fraud Detection System
+# FraudGuard AI — Credit Card Fraud Detection
 
-An AI-powered fraud detection application built using **Artificial Neural Networks (ANN), TensorFlow, and Streamlit** to identify potentially fraudulent credit card transactions.
+An experimental credit-card transaction scoring application built with a trained **Artificial Neural Network (ANN)**, TensorFlow, and Streamlit.
 
-The system analyzes transaction details and predicts whether a transaction is legitimate or fraudulent, along with a prediction confidence score.
+FraudGuard AI reports the model's estimated fraud probability and threshold-based class. These machine-learning estimates are not guaranteed fraud determinations.
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" />
@@ -13,7 +13,7 @@ The system analyzes transaction details and predicts whether a transaction is le
 
 ## Overview
 
-This project implements an end-to-end Deep Learning workflow using transaction data containing 100,000 records. It uses SMOTE to handle class imbalance and an ANN model for binary classification.
+The notebook trains the model from `credit_card_fraud_dataset.csv`. It uses an 80/20 stratified train/test split, fits a `StandardScaler` on the training partition, applies SMOTE to the training partition, and trains a binary-classification ANN. The dataset contains 100,000 records with 1,000 records labeled as fraud.
 
 ## Features
 
@@ -22,22 +22,9 @@ This project implements an end-to-end Deep Learning workflow using transaction d
 - SMOTE for handling imbalanced datasets.
 - StandardScaler and Label Encoding for preprocessing.
 - Real-time prediction through Streamlit.
-- Confidence score for every prediction.
-- Pre-trained model integration.
-
-## Application Preview
-
-<!-- Add your application screenshots here -->
-
-<p align="center">
-  <img src="screenshots/dashboard.png" width="85%" alt="Fraud Detection Dashboard"/>
-</p>
-
-<p align="center">
-  <img src="screenshots/fraud-result.png" width="42%" alt="Fraud Detection Result"/>
-  &nbsp;
-  <img src="screenshots/legitimate-result.png" width="42%" alt="Legitimate Transaction Result"/>
-</p>
+- Model probability and top-class score for each prediction.
+- Input examples loaded from the project dataset.
+- Pre-trained model, scaler, and label-encoder artifacts.
 
 ## Tech Stack
 
@@ -46,7 +33,7 @@ This project implements an end-to-end Deep Learning workflow using transaction d
 | Python | Core programming |
 | TensorFlow & Keras | ANN model |
 | Scikit-learn | Data preprocessing |
-| Imbalanced-learn | SMOTE |
+| Imbalanced-learn | SMOTE for notebook training |
 | NumPy & Pandas | Data processing |
 | Streamlit | Interactive web application |
 
@@ -54,69 +41,60 @@ This project implements an end-to-end Deep Learning workflow using transaction d
 
 - Input Layer: 8 Features
 - Hidden Layer 1: 64 Neurons (ReLU)
+- Dropout: 0.3
 - Hidden Layer 2: 32 Neurons (ReLU)
+- Dropout: 0.2
 - Hidden Layer 3: 16 Neurons (ReLU)
 - Output Layer: 1 Neuron (Sigmoid)
 - Optimizer: Adam
 - Loss: Binary Crossentropy
 - Epochs: 20
+- Fraud decision threshold: probability greater than 0.5
+
+The model input order is `Amount`, `MerchantID`, `TransactionType`, `Location`, `Year`, `Month`, `Day`, `Hour`. Categorical values are encoded using the notebook's fitted `LabelEncoder` instances.
 
 ## Dataset
 
-- Total Transactions: 100,000
-- Legitimate Transactions: 99,000
-- Fraudulent Transactions: 1,000
-- Training/Testing Split: 80:20
-- Imbalance Handling: SMOTE
+- Total transactions: 100,000
+- Non-fraud labels (`IsFraud = 0`): 99,000
+- Fraud labels (`IsFraud = 1`): 1,000
+- Dataset date range: October 21, 2023 to October 21, 2024
+- Training/testing split: 80:20, stratified
+- Imbalance handling: SMOTE on the training partition
 
 ## Project Structure
 
 ```text
-Credit-Card-Fraud-Detection/
+Credit-Card-Fraud-Prediction-ANN-/
 │
-├── app.py
+├── appann.py
 ├── fraud_model.keras
 ├── scaler.pkl
 ├── label_encoders.pkl
 ├── credit_card_fraud_dataset.csv
-├── screenshots/
-│   ├── dashboard.png
-│   ├── fraud-result.png
-│   └── legitimate-result.png
 ├── requirements.txt
 └── README.md
 ```
 
-## Run Locally
+## Run locally or deploy
 
 ```bash
-git clone https://github.com/mkumar2177/Credit-Card-Fraud-Detection.git
-
-cd Credit-Card-Fraud-Detection
-
+git clone https://github.com/mkumar2177/Credit-Card-Fraud-Prediction-ANN-.git
+cd Credit-Card-Fraud-Prediction-ANN-
+python -m venv .venv
+# Activate .venv using the command for your operating system.
 pip install -r requirements.txt
-
-streamlit run app.py
+streamlit run appann.py
 ```
 
-## Model Performance
+Use Python 3.13 for the pinned TensorFlow and scikit-learn versions. Deploy the repository with `appann.py` as the Streamlit entry point. Keep `fraud_model.keras`, `scaler.pkl`, and `label_encoders.pkl` alongside the app; the app reports an actionable error if one is missing or incompatible. `credit_card_fraud_dataset.csv` is used for dataset insights and example inputs.
 
-The model was evaluated on 20,000 test transactions.
-
-| Metric | Result |
-|---|---:|
-| Accuracy | 75% |
-| Fraud Precision | 0.01 |
-| Fraud Recall | 0.28 |
-| Fraud F1-Score | 0.02 |
-
-*Performance reflects the current experimental model and can be improved further.*
+The notebook is the source of truth for training. Run its preprocessing, training, and export cells to regenerate all three model artifacts. The app does not retrain the model at startup.
 
 ## Future Improvements
 
-- Improve fraud detection precision and recall.
-- Add confusion matrix and ROC-AUC visualizations.
-- Integrate SHAP for model explainability.
+- Evaluate fraud detection precision and recall on a held-out test set.
+- Add validated, model-supported explanation methods.
 - Build transaction analytics dashboards.
 - Deploy the application online.
 
