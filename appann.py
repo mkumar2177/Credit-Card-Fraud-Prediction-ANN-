@@ -1,311 +1,271 @@
 
 from pathlib import Path
+from datetime import date
 import pickle
-from datetime import date, time
+import warnings
 
 import numpy as np
+import pandas as pd
 import streamlit as st
-from tensorflow.keras.models import load_model
 
-
-# =========================================================
+# --------------------------------------------------
 # PAGE CONFIGURATION
-# =========================================================
-
+# --------------------------------------------------
 st.set_page_config(
     page_title="FraudGuard AI | Transaction Security",
-    page_icon="🔐",
+    page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
 BASE_DIR = Path(__file__).resolve().parent
 
+MODEL_PATH = BASE_DIR / "fraud_model.keras"
+SCALER_PATH = BASE_DIR / "scaler.pkl"
+ENCODER_PATH = BASE_DIR / "label_encoders.pkl"
 
-# =========================================================
-# PROFESSIONAL UI THEME
-# =========================================================
+FEATURES = [
+    "Amount",
+    "Merchant ID",
+    "Transaction Type",
+    "Location",
+    "Year",
+    "Month",
+    "Day",
+    "Hour",
+]
 
+# --------------------------------------------------
+# PROFESSIONAL UI
+# --------------------------------------------------
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    :root {
+        --navy: #101b2d;
+        --blue: #2563eb;
+        --light-blue: #eff6ff;
+        --border: #dce5f1;
+        --text: #172033;
+        --muted: #64748b;
+    }
 
-:root {
-    --blue: #2563EB;
-    --blue-dark: #1D4ED8;
-    --navy: #101827;
-    --navy-light: #172338;
-    --white: #FFFFFF;
-    --background: #F4F7FC;
-    --text: #111827;
-    --muted: #64748B;
-    --border: #E2E8F0;
-}
+    .stApp {
+        background: #f5f8fd;
+        color: var(--text);
+    }
 
-html, body, [class*="css"] {
-    font-family: 'Inter', sans-serif;
-}
+    [data-testid="stSidebar"] {
+        background: #101b2d;
+        border-right: 1px solid #26364d;
+    }
 
-.stApp {
-    background: var(--background);
-    color: var(--text);
-}
+    [data-testid="stSidebar"] * {
+        color: #f8fafc !important;
+    }
 
-/* Sidebar */
-[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #101827 0%, #172338 100%);
-    border-right: 1px solid #26364D;
-}
+    [data-testid="stSidebar"] [data-testid="stRadio"] label {
+        background: #1b2b43;
+        border: 1px solid #31435d;
+        border-radius: 10px;
+        padding: 10px 13px;
+        margin-bottom: 8px;
+    }
 
-[data-testid="stSidebar"] * {
-    color: #E8EEF8 !important;
-}
+    [data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+        background: #263d5d;
+    }
 
-[data-testid="stSidebar"] [data-testid="stRadio"] label {
-    background: #1B2A40;
-    border: 1px solid #30415A;
-    border-radius: 10px;
-    padding: 11px 13px;
-    margin-bottom: 8px;
-    transition: 0.2s ease;
-}
+    .brand {
+        font-size: 27px;
+        font-weight: 800;
+        letter-spacing: -1px;
+        margin: 12px 0 2px;
+    }
 
-[data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
-    background: #263D5E;
-    border-color: #3B82F6;
-}
+    .brand-sub {
+        color: #9bb8e6 !important;
+        font-size: 11px;
+        letter-spacing: 2px;
+        margin-bottom: 28px;
+    }
 
-/* Main headings */
-h1, h2, h3 {
-    color: #111827 !important;
-    font-weight: 800 !important;
-    letter-spacing: -0.5px;
-}
-
-p, label {
-    color: #334155;
-}
-
-/* Hero section */
-.hero {
-    background: linear-gradient(115deg, #101827, #1E3A5F);
-    border: 1px solid #263E60;
-    border-radius: 20px;
-    padding: 35px;
-    color: white;
-    margin-bottom: 25px;
-}
-
-.hero h1 {
-    color: white !important;
-    font-size: clamp(28px, 4vw, 42px);
-    margin-bottom: 10px;
-}
-
-.hero p {
-    color: #D5E3F7;
-    font-size: 15px;
-    line-height: 1.7;
-}
-
-.eyebrow {
-    color: #93C5FD;
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-}
-
-/* Cards */
-.info-card {
-    background: white;
-    border: 1px solid var(--border);
-    border-radius: 15px;
-    padding: 22px;
-    min-height: 135px;
-    margin-bottom: 15px;
-    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
-}
-
-.info-card h3 {
-    font-size: 17px;
-    margin-bottom: 10px;
-}
-
-.info-card p {
-    color: var(--muted);
-    font-size: 14px;
-    line-height: 1.6;
-}
-
-.metric-value {
-    font-size: 28px;
-    font-weight: 800;
-    color: #1D4ED8;
-}
-
-/* Form */
-[data-testid="stForm"] {
-    background: white;
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 24px;
-}
-
-/* Inputs */
-.stTextInput input,
-.stNumberInput input,
-.stSelectbox div[data-baseweb="select"],
-.stDateInput input,
-.stTimeInput input {
-    border-radius: 9px !important;
-}
-
-/* Buttons */
-.stButton > button,
-.stFormSubmitButton > button {
-    background: #2563EB;
-    color: white;
-    border: 1px solid #2563EB;
-    border-radius: 10px;
-    min-height: 45px;
-    font-weight: 700;
-    transition: 0.2s ease;
-}
-
-.stButton > button:hover,
-.stFormSubmitButton > button:hover {
-    background: #1D4ED8;
-    border-color: #1D4ED8;
-    color: white;
-    transform: translateY(-1px);
-}
-
-/* Result */
-.result-card {
-    background: white;
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 25px;
-    margin-top: 20px;
-}
-
-.result-fraud {
-    border-left: 5px solid #DC2626;
-}
-
-.result-safe {
-    border-left: 5px solid #16A34A;
-}
-
-.small-muted {
-    color: #64748B;
-    font-size: 13px;
-}
-
-hr {
-    border-color: #E2E8F0;
-}
-
-/* Responsive */
-@media (max-width: 768px) {
     .hero {
-        padding: 23px;
+        background: linear-gradient(120deg, #101b2d, #1d3d68);
+        color: white;
+        padding: 35px;
+        border-radius: 18px;
+        margin-bottom: 24px;
+        border: 1px solid #29466c;
     }
 
-    .info-card {
-        min-height: auto;
+    .hero h1 {
+        color: white;
+        font-size: clamp(28px, 4vw, 42px);
+        margin: 8px 0;
     }
 
-    [data-testid="stForm"] {
-        padding: 15px;
+    .hero p {
+        color: #dbeafe;
+        font-size: 16px;
+        margin-bottom: 0;
     }
-}
+
+    .eyebrow {
+        color: #93c5fd;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 2px;
+    }
+
+    .panel {
+        background: white;
+        border: 1px solid var(--border);
+        border-radius: 15px;
+        padding: 22px;
+        margin-bottom: 18px;
+        box-shadow: 0 5px 18px rgba(15, 35, 65, 0.035);
+    }
+
+    .panel h3 {
+        color: var(--text);
+        margin-top: 0;
+    }
+
+    .muted {
+        color: var(--muted);
+        font-size: 14px;
+    }
+
+    .stButton > button {
+        background: var(--blue);
+        color: white;
+        border: 1px solid var(--blue);
+        border-radius: 10px;
+        min-height: 46px;
+        font-weight: 700;
+        transition: 0.2s ease;
+    }
+
+    .stButton > button:hover {
+        background: #1d4ed8;
+        border-color: #1d4ed8;
+        color: white;
+        transform: translateY(-1px);
+    }
+
+    div[data-testid="stMetric"] {
+        background: white;
+        border: 1px solid var(--border);
+        padding: 17px;
+        border-radius: 13px;
+    }
+
+    div[data-testid="stMetricLabel"] {
+        color: var(--muted);
+    }
+
+    input, textarea, [data-baseweb="select"] > div {
+        border-radius: 9px !important;
+    }
+
+    .result-safe {
+        background: #ecfdf5;
+        border: 1px solid #a7f3d0;
+        color: #065f46;
+        padding: 20px;
+        border-radius: 13px;
+        font-weight: 700;
+        font-size: 20px;
+    }
+
+    .result-risk {
+        background: #fff1f2;
+        border: 1px solid #fecdd3;
+        color: #9f1239;
+        padding: 20px;
+        border-radius: 13px;
+        font-weight: 700;
+        font-size: 20px;
+    }
+
+    @media (max-width: 768px) {
+        .hero {
+            padding: 23px;
+        }
+        .panel {
+            padding: 16px;
+        }
+    }
 </style>
 """, unsafe_allow_html=True)
 
 
-# =========================================================
-# LOAD MODEL ARTIFACTS
-# =========================================================
-
-@st.cache_resource
+# --------------------------------------------------
+# MODEL LOADING
+# --------------------------------------------------
+@st.cache_resource(show_spinner="Loading trained fraud detection model...")
 def load_artifacts():
-    model_path = BASE_DIR / "fraud_model.keras"
-    scaler_path = BASE_DIR / "scaler.pkl"
-    encoder_path = BASE_DIR / "label_encoders.pkl"
+    """Load trusted local model artifacts once per Streamlit session."""
 
-    required_files = [model_path, scaler_path, encoder_path]
-    missing = [p.name for p in required_files if not p.exists()]
+    missing = [
+        path.name for path in
+        (MODEL_PATH, SCALER_PATH, ENCODER_PATH)
+        if not path.is_file()
+    ]
 
     if missing:
         raise FileNotFoundError(
             "Missing model files: " + ", ".join(missing)
         )
 
-    model = load_model(model_path, compile=False)
-
-    with scaler_path.open("rb") as file:
+    # Only load pickle files from a trusted source.
+    with open(SCALER_PATH, "rb") as file:
         scaler = pickle.load(file)
 
-    with encoder_path.open("rb") as file:
+    with open(ENCODER_PATH, "rb") as file:
         encoders = pickle.load(file)
 
-    if "TransactionType" not in encoders:
-        raise KeyError("TransactionType encoder not found.")
+    # Import TensorFlow only when the model file exists.
+    from tensorflow.keras.models import load_model
 
-    if "Location" not in encoders:
-        raise KeyError("Location encoder not found.")
+    model = load_model(MODEL_PATH, compile=False)
 
-    if getattr(scaler, "n_features_in_", 8) != 8:
+    required_keys = {"TransactionType", "Location"}
+    if not isinstance(encoders, dict):
+        raise ValueError("label_encoders.pkl must contain a dictionary.")
+
+    missing_keys = required_keys.difference(encoders.keys())
+    if missing_keys:
         raise ValueError(
-            "Scaler expects a different number of input features. "
-            "Check the original training pipeline."
+            f"Missing encoder keys: {', '.join(sorted(missing_keys))}"
+        )
+
+    if not hasattr(scaler, "n_features_in_"):
+        raise ValueError("The scaler does not expose its expected feature count.")
+
+    if int(scaler.n_features_in_) != len(FEATURES):
+        raise ValueError(
+            f"Scaler expects {scaler.n_features_in_} features, "
+            f"but this app supplies {len(FEATURES)}."
         )
 
     return model, scaler, encoders
 
 
-try:
-    model, scaler, encoders = load_artifacts()
-    le_type = encoders["TransactionType"]
-    le_location = encoders["Location"]
-    artifacts_ready = True
-
-except Exception as error:
-    artifacts_ready = False
-    model_error = str(error)
+@st.cache_data(show_spinner=False)
+def get_encoder_options(encoder):
+    return [str(value) for value in encoder.classes_]
 
 
-# =========================================================
-# SESSION STATE
-# =========================================================
-
-if "prediction_result" not in st.session_state:
-    st.session_state.prediction_result = None
-
-if "total_predictions" not in st.session_state:
-    st.session_state.total_predictions = 0
-
-if "fraud_detected" not in st.session_state:
-    st.session_state.fraud_detected = 0
-
-
-# =========================================================
+# --------------------------------------------------
 # SIDEBAR NAVIGATION
-# =========================================================
-
+# --------------------------------------------------
 with st.sidebar:
-    st.markdown("""
-    <div style="padding:15px 0 25px 0;">
-        <div style="font-size:28px;font-weight:800;color:white;">
-            Fraud<span style="color:#60A5FA;">Guard</span>
-        </div>
-        <div style="font-size:11px;color:#93C5FD;letter-spacing:2px;">
-            AI TRANSACTION SECURITY
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown('<div class="brand">FraudGuard AI</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="brand-sub">AI TRANSACTION SECURITY</div>',
+        unsafe_allow_html=True,
+    )
 
     st.markdown("---")
     st.markdown("### NAVIGATION")
@@ -313,232 +273,201 @@ with st.sidebar:
     page = st.radio(
         "Navigate",
         ["Overview", "Analyze Transaction", "Model Information"],
-        label_visibility="collapsed"
+        label_visibility="collapsed",
     )
 
     st.markdown("---")
-
     st.markdown("### SYSTEM STATUS")
 
-    if artifacts_ready:
-        st.success("AI model loaded")
-        st.success("Preprocessing ready")
+    missing_files = [
+        path.name for path in (MODEL_PATH, SCALER_PATH, ENCODER_PATH)
+        if not path.is_file()
+    ]
+
+    if missing_files:
+        st.error("Model artifacts missing")
+        st.caption("Required files: " + ", ".join(missing_files))
     else:
-        st.error("Model configuration error")
+        st.success("Model files detected")
 
-    st.markdown("""
-    <div style="margin-top:35px;font-size:12px;color:#94A3B8;">
-        <b>FraudGuard AI</b><br>
-        Machine Learning Security System<br>
-        Built with Python & Streamlit
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown("---")
+    st.caption("FraudGuard AI · Machine Learning Project")
 
 
-# =========================================================
+# --------------------------------------------------
+# LOAD MODEL SAFELY
+# --------------------------------------------------
+model = scaler = encoders = None
+load_error = None
+
+try:
+    model, scaler, encoders = load_artifacts()
+except Exception as exc:
+    load_error = str(exc)
+
+
+# --------------------------------------------------
 # REUSABLE HERO
-# =========================================================
-
-def show_hero(title, subtitle, label="AI-POWERED TRANSACTION SECURITY"):
-    st.markdown(f"""
-    <div class="hero">
-        <div class="eyebrow">{label}</div>
-        <h1>{title}</h1>
-        <p>{subtitle}</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-
-# =========================================================
-# OVERVIEW PAGE
-# =========================================================
-
-if page == "Overview":
-
-    show_hero(
-        "Credit Card Fraud Detection",
-        "Analyze transaction patterns using an Artificial Neural Network "
-        "and identify potentially fraudulent activity."
+# --------------------------------------------------
+def render_hero(title, description):
+    st.markdown(
+        f"""
+        <div class="hero">
+            <div class="eyebrow">AI-POWERED TRANSACTION SECURITY</div>
+            <h1>{title}</h1>
+            <p>{description}</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    st.markdown("## Security Overview")
-    st.caption("Current session statistics")
+
+# --------------------------------------------------
+# OVERVIEW
+# --------------------------------------------------
+if page == "Overview":
+    render_hero(
+        "Credit Card Fraud Detection",
+        "Analyze transaction patterns using a trained Artificial Neural Network.",
+    )
+
+    st.subheader("Platform Overview")
 
     col1, col2, col3 = st.columns(3)
 
     with col1:
-        st.markdown(f"""
-        <div class="info-card">
-            <p>Transactions Analyzed</p>
-            <div class="metric-value">
-                {st.session_state.total_predictions}
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+        st.metric("Detection Engine", "ANN")
 
     with col2:
-        st.markdown(f"""
-        <div class="info-card">
-            <p>Fraud Alerts</p>
-            <div class="metric-value" style="color:#DC2626;">
-                {st.session_state.fraud_detected}
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+        st.metric("Input Features", len(FEATURES))
 
     with col3:
-        legitimate = (
-            st.session_state.total_predictions
-            - st.session_state.fraud_detected
+        st.metric(
+            "Model Status",
+            "Ready" if model is not None else "Unavailable",
         )
 
-        st.markdown(f"""
-        <div class="info-card">
-            <p>Legitimate Predictions</p>
-            <div class="metric-value" style="color:#16A34A;">
-                {legitimate}
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+    st.markdown('<div class="panel">', unsafe_allow_html=True)
+    st.subheader("How FraudGuard works")
 
-    st.markdown("## System Capabilities")
+    steps = st.columns(3)
 
-    col1, col2 = st.columns(2)
+    with steps[0]:
+        st.markdown("### 01 · Enter")
+        st.write("Provide the transaction amount, merchant, type, location and time.")
 
-    with col1:
-        st.markdown("""
-        <div class="info-card">
-            <h3>Neural Network Analysis</h3>
-            <p>Uses a trained Artificial Neural Network to classify
-            transactions based on the supplied transaction features.</p>
-        </div>
-        """, unsafe_allow_html=True)
+    with steps[1]:
+        st.markdown("### 02 · Analyze")
+        st.write("The trained preprocessing pipeline scales the input features.")
 
-        st.markdown("""
-        <div class="info-card">
-            <h3>Transaction Preprocessing</h3>
-            <p>Uses the original StandardScaler and label encoders
-            to prepare inputs for the trained model.</p>
-        </div>
-        """, unsafe_allow_html=True)
+    with steps[2]:
+        st.markdown("### 03 · Review")
+        st.write("The neural network returns a fraud probability for review.")
 
-    with col2:
-        st.markdown("""
-        <div class="info-card">
-            <h3>Fraud Probability</h3>
-            <p>Displays the model's estimated fraud probability
-            and its corresponding classification.</p>
-        </div>
-        """, unsafe_allow_html=True)
-
-        st.markdown("""
-        <div class="info-card">
-            <h3>Instant Analysis</h3>
-            <p>Submit transaction details and receive a prediction
-            without manually running a separate script.</p>
-        </div>
-        """, unsafe_allow_html=True)
+    st.markdown("</div>", unsafe_allow_html=True)
 
     st.info(
-        "This application is an ML demonstration tool. "
-        "Its predictions are not a substitute for a bank's fraud "
-        "investigation or financial decision-making process."
+        "This application is a machine-learning demonstration. "
+        "Its output is not a guarantee that a transaction is safe or fraudulent."
     )
 
-    if st.button("Start Transaction Analysis", use_container_width=True):
-        st.session_state.page_redirect = True
-        st.rerun()
+    if load_error:
+        st.error("Model setup issue")
+        st.code(load_error)
+        st.caption(
+            "Place the required trained artifacts in the same folder as appann.py."
+        )
 
 
-# =========================================================
-# TRANSACTION ANALYSIS PAGE
-# =========================================================
-
+# --------------------------------------------------
+# TRANSACTION ANALYSIS
+# --------------------------------------------------
 elif page == "Analyze Transaction":
-
-    show_hero(
-        "Transaction Analysis",
-        "Enter the transaction details below to evaluate its "
-        "potential fraud risk."
+    render_hero(
+        "Analyze a Transaction",
+        "Enter transaction details to evaluate the model's prediction.",
     )
 
-    if not artifacts_ready:
-        st.error("Application setup error")
-        st.code(model_error)
+    if load_error:
+        st.error("Prediction is currently unavailable because the model artifacts could not be loaded.")
+        st.code(load_error)
+        st.warning(
+            "No simulated prediction will be shown. Fix the missing or incompatible "
+            "model files before using this page."
+        )
         st.stop()
 
-    st.markdown("## Transaction Details")
-    st.caption("Provide the details required by the trained ML model.")
+    transaction_encoder = encoders["TransactionType"]
+    location_encoder = encoders["Location"]
+
+    transaction_options = get_encoder_options(transaction_encoder)
+    location_options = get_encoder_options(location_encoder)
+
+    st.markdown('<div class="panel">', unsafe_allow_html=True)
+    st.subheader("Transaction details")
+    st.caption("Complete all fields. The values will be processed by the saved scaler.")
 
     with st.form("transaction_form"):
-
         left, right = st.columns(2)
 
         with left:
             amount = st.number_input(
                 "Transaction Amount",
-                min_value=0.01,
-                value=1000.00,
-                step=100.00,
+                min_value=0.0,
+                value=1000.0,
+                step=100.0,
                 format="%.2f",
-                help="Enter the transaction amount."
             )
 
             merchant = st.number_input(
                 "Merchant ID",
                 min_value=1,
                 value=1001,
-                step=1
+                step=1,
             )
 
             transaction_type = st.selectbox(
                 "Transaction Type",
-                options=list(le_type.classes_)
+                transaction_options,
             )
 
             location = st.selectbox(
                 "Transaction Location",
-                options=list(le_location.classes_)
+                location_options,
             )
 
         with right:
             transaction_date = st.date_input(
                 "Transaction Date",
-                value=date.today()
+                value=date.today(),
+                min_value=date(2000, 1, 1),
+                max_value=date(2100, 12, 31),
             )
 
-            transaction_time = st.time_input(
-                "Transaction Time",
-                value=time(12, 0)
+            hour = st.slider(
+                "Transaction Hour",
+                min_value=0,
+                max_value=23,
+                value=12,
+                format="%d:00",
             )
 
-            st.markdown("""
-            <div class="info-card">
-                <h3>Input Security</h3>
-                <p>Inputs are processed locally by the loaded
-                model. This application does not connect to a
-                live bank account or payment gateway.</p>
-            </div>
-            """, unsafe_allow_html=True)
+            st.caption("Hour uses the 24-hour clock.")
 
         submitted = st.form_submit_button(
             "Analyze Transaction",
-            use_container_width=True
+            use_container_width=True,
         )
 
+    st.markdown("</div>", unsafe_allow_html=True)
+
     if submitted:
-
         try:
-            encoded_type = le_type.transform(
-                [transaction_type]
-            )[0]
+            # Encode categories using the original fitted encoders.
+            encoded_type = transaction_encoder.transform([transaction_type])[0]
+            encoded_location = location_encoder.transform([location])[0]
 
-            encoded_location = le_location.transform(
-                [location]
-            )[0]
-
-            # Keep feature order identical to model training.
-            input_data = np.array([[
+            input_values = [
                 float(amount),
                 float(merchant),
                 float(encoded_type),
@@ -546,235 +475,151 @@ elif page == "Analyze Transaction":
                 float(transaction_date.year),
                 float(transaction_date.month),
                 float(transaction_date.day),
-                float(transaction_time.hour)
-            ]], dtype=np.float64)
+                float(hour),
+            ]
 
-            scaled_data = scaler.transform(input_data)
+            input_array = np.asarray([input_values], dtype=np.float64)
 
-            raw_prediction = model.predict(
-                scaled_data,
-                verbose=0
-            )
-
-            fraud_probability = float(
-                np.asarray(raw_prediction).reshape(-1)[0]
-            )
-
-            if not 0 <= fraud_probability <= 1:
+            if input_array.shape[1] != int(scaler.n_features_in_):
                 raise ValueError(
-                    "Model output is outside the expected "
-                    "probability range of 0 to 1."
+                    f"Input has {input_array.shape[1]} features, "
+                    f"but scaler expects {scaler.n_features_in_}."
                 )
 
-            is_fraud = fraud_probability >= 0.5
+            with st.spinner("Analyzing transaction..."):
+                scaled_input = scaler.transform(input_array)
+                raw_output = np.asarray(
+                    model.predict(scaled_input, verbose=0)
+                ).reshape(-1)
 
-            st.session_state.total_predictions += 1
+            if raw_output.size == 0 or not np.isfinite(raw_output[0]):
+                raise ValueError("The model returned an invalid prediction.")
+
+            probability = float(raw_output[0])
+
+            if not 0.0 <= probability <= 1.0:
+                raise ValueError(
+                    "Model output is outside the 0–1 probability range. "
+                    "Confirm that the saved model uses a sigmoid output."
+                )
+
+            is_fraud = probability >= 0.5
+            confidence = probability if is_fraud else 1.0 - probability
+
+            st.markdown("---")
+            st.subheader("Analysis result")
+
+            result_col, confidence_col = st.columns(2)
+
+            with result_col:
+                if is_fraud:
+                    st.markdown(
+                        '<div class="result-risk">Potential Fraud Detected</div>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown(
+                        '<div class="result-safe">No Fraud Signal Detected</div>',
+                        unsafe_allow_html=True,
+                    )
+
+            with confidence_col:
+                st.metric("Model confidence", f"{confidence * 100:.2f}%")
+
+            st.progress(probability)
+            st.caption(
+                f"Fraud probability: {probability * 100:.2f}% "
+                f"· Decision threshold: 50%"
+            )
 
             if is_fraud:
-                st.session_state.fraud_detected += 1
+                st.error(
+                    "Review this transaction carefully. Consider additional "
+                    "verification before taking action."
+                )
+            else:
+                st.success(
+                    "The model did not flag this transaction as potentially fraudulent. "
+                    "This does not guarantee that it is safe."
+                )
 
-            st.session_state.prediction_result = {
-                "fraud": is_fraud,
-                "probability": fraud_probability,
-                "amount": amount,
-                "merchant": merchant,
-                "type": transaction_type,
-                "location": location,
-                "date": transaction_date,
-                "time": transaction_time
-            }
+            st.caption(
+                "This result is generated by the saved model. It is not financial "
+                "advice and should not be used as the only basis for blocking a payment."
+            )
 
-        except Exception as error:
-            st.error("Prediction could not be completed.")
-            st.exception(error)
+        except Exception as exc:
+            st.error("Unable to analyze this transaction.")
+            st.code(str(exc))
 
-    # Display saved result
-    result = st.session_state.prediction_result
 
-    if result is not None:
+# --------------------------------------------------
+# MODEL INFORMATION
+# --------------------------------------------------
+elif page == "Model Information":
+    render_hero(
+        "Model Information",
+        "Technical overview of the trained fraud detection pipeline.",
+    )
 
-        st.markdown("---")
-        st.markdown("## Analysis Result")
+    if load_error:
+        st.error("Model artifacts could not be loaded.")
+        st.code(load_error)
 
-        if result["fraud"]:
-            st.markdown("""
-            <div class="result-card result-fraud">
-                <h2 style="color:#DC2626 !important;">
-                    Potential Fraud Detected
-                </h2>
-                <p>
-                    The model classified this transaction as
-                    potentially fraudulent. Further verification
-                    is recommended.
-                </p>
-            </div>
-            """, unsafe_allow_html=True)
+        st.markdown("""
+        **Required files**
 
-        else:
-            st.markdown("""
-            <div class="result-card result-safe">
-                <h2 style="color:#16A34A !important;">
-                    Legitimate Transaction Classification
-                </h2>
-                <p>
-                    The model classified this transaction as
-                    legitimate. This does not guarantee that it
-                    is completely risk-free.
-                </p>
-            </div>
-            """, unsafe_allow_html=True)
+        - `fraud_model.keras`
+        - `scaler.pkl`
+        - `label_encoders.pkl`
 
-        fraud_percent = result["probability"] * 100
-        confidence = (
-            result["probability"]
-            if result["fraud"]
-            else 1 - result["probability"]
-        ) * 100
+        Keep these files in the same directory as `appann.py`.
+        """)
+    else:
+        st.success("All model artifacts loaded successfully.")
 
-        col1, col2 = st.columns(2)
+        col1, col2, col3 = st.columns(3)
 
         with col1:
-            st.metric(
-                "Fraud Probability",
-                f"{fraud_percent:.2f}%"
-            )
+            st.metric("Algorithm", "ANN")
 
         with col2:
-            st.metric(
-                "Classification Confidence",
-                f"{confidence:.2f}%"
-            )
+            st.metric("Input Features", int(scaler.n_features_in_))
 
-        st.progress(
-            min(max(result["probability"], 0.0), 1.0),
-            text="Estimated fraud probability"
+        with col3:
+            st.metric("Categorical Encoders", len(encoders))
+
+        st.markdown('<div class="panel">', unsafe_allow_html=True)
+        st.subheader("Preprocessing pipeline")
+        st.write("**Model:** Trained Keras neural network")
+        st.write("**Scaler:** Saved preprocessing scaler")
+        st.write("**Categorical encoding:** Saved label encoders")
+        st.write("**Output:** Fraud probability between 0 and 1")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        st.markdown('<div class="panel">', unsafe_allow_html=True)
+        st.subheader("Input feature order")
+        st.dataframe(
+            pd.DataFrame({
+                "Position": range(1, len(FEATURES) + 1),
+                "Feature": FEATURES,
+            }),
+            use_container_width=True,
+            hide_index=True,
         )
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        st.markdown("### Transaction Summary")
+        st.markdown('<div class="panel">', unsafe_allow_html=True)
+        st.subheader("Available categories")
 
-        summary1, summary2 = st.columns(2)
+        category_col1, category_col2 = st.columns(2)
 
-        with summary1:
-            st.write("**Amount:**", f"{result['amount']:,.2f}")
-            st.write("**Merchant ID:**", result["merchant"])
-            st.write("**Transaction Type:**", result["type"])
+        with category_col1:
+            st.write("**Transaction types**")
+            st.write(get_encoder_options(encoders["TransactionType"]))
 
-        with summary2:
-            st.write("**Location:**", result["location"])
-            st.write("**Date:**", result["date"])
-            st.write("**Time:**", result["time"].strftime("%H:%M"))
+        with category_col2:
+            st.write("**Locations**")
+            st.write(get_encoder_options(encoders["Location"]))
 
-        st.caption(
-            "Classification uses a 0.50 probability threshold. "
-            "Model confidence is not a guarantee of prediction accuracy."
-        )
-
-        if st.button("Clear Previous Result"):
-            st.session_state.prediction_result = None
-            st.rerun()
-
-
-# =========================================================
-# MODEL INFORMATION PAGE
-# =========================================================
-
-elif page == "Model Information":
-
-    show_hero(
-        "Model Information",
-        "Technical overview of the trained fraud detection pipeline."
-    )
-
-    if not artifacts_ready:
-        st.error("Model artifacts could not be loaded.")
-        st.code(model_error)
-        st.stop()
-
-    st.markdown("## Machine Learning Architecture")
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.markdown("""
-        <div class="info-card">
-            <h3>Algorithm</h3>
-            <div class="metric-value">ANN</div>
-            <p>Artificial Neural Network</p>
-        </div>
-        """, unsafe_allow_html=True)
-
-    with col2:
-        st.markdown("""
-        <div class="info-card">
-            <h3>Preprocessing</h3>
-            <div class="metric-value">StandardScaler</div>
-            <p>Feature standardization</p>
-        </div>
-        """, unsafe_allow_html=True)
-
-    st.markdown("## Model Input Features")
-
-    features = [
-        "Amount",
-        "Merchant ID",
-        "Transaction Type",
-        "Location",
-        "Year",
-        "Month",
-        "Day",
-        "Hour"
-    ]
-
-    for index, feature in enumerate(features, start=1):
-        st.write(f"**{index}.** {feature}")
-
-    st.markdown("## Model Artifacts")
-
-    st.code("""
-fraud_model.keras       # Trained ANN model
-scaler.pkl              # StandardScaler
-label_encoders.pkl      # Categorical encoders
-app.py                  # Streamlit application
-    """)
-
-    st.info(
-        "The inference pipeline uses the same feature order and "
-        "preprocessing artifacts supplied with the trained model. "
-        "Changing the training pipeline requires updating this "
-        "application accordingly."
-    )
-
-    st.markdown("## Prediction Logic")
-    st.code("""
-fraud_probability = model.predict(scaled_data)[0][0]
-
-if fraud_probability >= 0.50:
-    prediction = "Potential Fraud"
-else:
-    prediction = "Legitimate"
-    """, language="python")
-
-    st.warning(
-        "The model's real-world performance depends on its training "
-        "dataset, validation results, class balance and threshold "
-        "selection. This interface does not establish clinical, "
-        "financial or regulatory certification."
-    )
-
-
-# =========================================================
-# FOOTER
-# =========================================================
-
-st.markdown("---")
-st.markdown(
-    """
-    <div style="text-align:center;padding:10px;color:#64748B;">
-        <b>FraudGuard AI</b> · Credit Card Fraud Detection System<br>
-        <span style="font-size:12px;">
-            Built with Python, Streamlit, TensorFlow and Scikit-learn
-        </span>
-    </div>
-    """,
-    unsafe_allow_html=True
-)
+        st.markdown("</div>", unsafe_allow_html=True)
