@@ -1,4 +1,5 @@
-# FraudGuard AI — Credit Card Fraud Detection
+# FraudGuard AI — Credit Card Fraud Detection || mk umar
+
 
 An experimental credit-card transaction scoring application built with a trained **Artificial Neural Network (ANN)**, TensorFlow, and Streamlit.
 
