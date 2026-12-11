@@ -101,7 +101,7 @@ The notebook is the source of truth for training. Run its preprocessing, trainin
 
 ## Author
 
-**Mohd Khalid Umar (MK Umar)**
+**Mohd Khalid Umar (mk umar)**
 
 B.Tech – Information Technology
 
